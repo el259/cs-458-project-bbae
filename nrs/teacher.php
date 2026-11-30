@@ -162,6 +162,75 @@
                         }
                     }
                     oci_free_statement($drillStmt);
+
+                    // Classroom statistics
+                    $numStudentsSql = '
+                        SELECT COUNT(*) AS NUM_STUDENTS
+                        FROM "CLASSROOM_MEMBERSHIP"
+                        WHERE "CLASSROOM_ID" = :classroom_id
+                        AND "ROLE" = \'student\'
+                    ';
+                    $numStudentsStmt = oci_parse($databaseConnection, $numStudentsSql);
+                    oci_bind_by_name($numStudentsStmt, ':classroom_id', $classroomId);
+                    if (oci_execute($numStudentsStmt)) {
+                        $row = oci_fetch_assoc($numStudentsStmt);
+                        if ($row) {
+                            $stats['numStudents'] = intval($row['NUM_STUDENTS']);
+                        }
+                    }
+                    oci_free_statement($numStudentsStmt);
+
+                    $quizStatsSql = '
+                        SELECT q."TITLE",
+                            NVL(AVG(a."SCORE"), 0) AS AVG_SCORE,
+                            COUNT(DISTINCT a."USER_ID") AS NUM_ATTEMPTED,
+                            q."POINTS_POSSIBLE"
+                        FROM "QUIZ" q
+                        LEFT JOIN "QUIZ_ATTEMPT" a ON a."QUIZ_ID" = q."QUIZ_ID"
+                        WHERE q."CLASSROOM_ID" = :classroom_id
+                        GROUP BY q."QUIZ_ID", q."TITLE", q."POINTS_POSSIBLE"
+                        ORDER BY q."TITLE"
+                    ';
+                    $quizStatsStmt = oci_parse($databaseConnection, $quizStatsSql);
+                    oci_bind_by_name($quizStatsStmt, ':classroom_id', $classroomId);
+                    if (oci_execute($quizStatsStmt)) {
+                        $totalAvg = 0;
+                        $countWithAvg = 0;
+                        while ($row = oci_fetch_assoc($quizStatsStmt)) {
+                            $avg = floatval($row['AVG_SCORE']);
+                            $stats['quizStats'][] = [
+                                'title' => $row['TITLE'],
+                                'avgScore' => $avg,
+                                'numAttempted' => intval($row['NUM_ATTEMPTED']),
+                                'maxScore' => floatval($row['POINTS_POSSIBLE'])
+                            ];
+                            if ($avg > 0) {
+                                $totalAvg += $avg;
+                                $countWithAvg++;
+                            }
+                        }
+                        if ($countWithAvg > 0) {
+                            $stats['overallAvg'] = round($totalAvg / $countWithAvg, 1);
+                        }
+                    }
+                    oci_free_statement($quizStatsStmt);
+
+                    $attemptedSql = '
+                        SELECT COUNT(DISTINCT a."USER_ID") AS NUM
+                        FROM "QUIZ_ATTEMPT" a
+                        JOIN "QUIZ" q ON q."QUIZ_ID" = a."QUIZ_ID"
+                        WHERE q."CLASSROOM_ID" = :classroom_id
+                    ';
+                    $attemptedStmt = oci_parse($databaseConnection, $attemptedSql);
+                    oci_bind_by_name($attemptedStmt, ':classroom_id', $classroomId);
+                    if (oci_execute($attemptedStmt)) {
+                        $row = oci_fetch_assoc($attemptedStmt);
+                        if ($row) {
+                            $stats['studentsWithAttempts'] = intval($row['NUM']);
+                        }
+                    }
+                    oci_free_statement($attemptedStmt);
+
                 }
             }
         }
@@ -218,19 +287,20 @@
                             <li>
                                 <?= $member['firstName'] ?>
                                 <br />
-                                <button type="submit" name="removeMember" id="<?= $member['id'] ?>" value="<?= $member['id'] ?>">Remove</button>
+                                <button type="submit" class="button-secondary" name="removeMember" id="<?= $member['id'] ?>" value="<?= $member['id'] ?>">Remove</button>
                             </li>
                         <?php } ?>
                         </ul>
                     </form>
                     <form method="post" action="teacher.php">
                         <input type="text" name="addMember" value="" id="addStudent" placeholder="Student ID" />
-                        <input type="submit" value="Add Student" />
+                        <input type="submit" class="button-primary" value="Add Student" />
                     </form>
                 <?php } else { ?>
                     <p>Roster empty.</p>
                 <?php } ?>
 
+                <br />
                 <form method="post" action="signin.php">
                     <input class="button-secondary" type="submit" name="logout" value="Sign Out" />
                 </form>
@@ -262,22 +332,23 @@
                             $dueLabel = 'No due date';
                             if (!empty($assignment['due']))
                             {
+                                $dueLabel = 'Due on: ';
                                 $date = DateTime::createFromFormat('d-M-y h.i.s.u A', $assignment['due']);
                                 if ($date instanceof DateTime)
                                 {
-                                    $dueLabel = $date->format('F j, Y, g:i A');
+                                    $dueLabel .= $date->format('F j, Y, g:i A');
                                 }
                                 else
                                 {
-                                    $dueLabel = $assignment['due'];
+                                    $dueLabel .= $assignment['due'];
                                 }
                             }
                         ?>
                         <div class="quiz-item<?= (!empty($assignment['due']) && strtotime($assignment['due']) < time()) ? ' past-due' : '' ?>">
                             <div class="row">
-                                <h3>
+                                <button type="submit" class="button-secondary" formaction="viewquiz_t.php" name="quizId" value="<?= $assignment['id'] ?>">
                                     <?= htmlspecialchars($assignment['title'], ENT_QUOTES, 'UTF-8') ?>
-                                </h3>
+                                </button>
                                 <button type="submit" class="edit" name="quizId" id="<?= $assignment['id'] ?>" value="<?= $assignment['id'] ?>">
                                     <svg width="32px" height="32px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                         <path d="M17.0671 2.27157C17.5 2.09228 17.9639 2 18.4324 2C18.9009 2 19.3648 2.09228 19.7977 2.27157C20.2305 2.45086 20.6238 2.71365 20.9551 3.04493C21.2864 3.37621 21.5492 3.7695 21.7285 4.20235C21.9077 4.63519 22 5.09911 22 5.56761C22 6.03611 21.9077 6.50003 21.7285 6.93288C21.5492 7.36572 21.2864 7.75901 20.9551 8.09029L20.4369 8.60845L15.3916 3.56308L15.9097 3.04493C16.241 2.71365 16.6343 2.45086 17.0671 2.27157Z" fill="#000000"/>
@@ -286,10 +357,11 @@
                                 </button>
                             </div>
     
-                            <p for="<?= $assignment['id'] ?>">Due on: <?= htmlspecialchars($dueLabel, ENT_QUOTES, 'UTF-8') ?></p>
+                            <p for="<?= $assignment['id'] ?>"><?= htmlspecialchars($dueLabel, ENT_QUOTES, 'UTF-8') ?></p>
                         </div>
                         <?php endforeach; ?>
                     </form>
+                    <br />
                 <?php endif; ?>
     
                 <div class="quiz-actions">

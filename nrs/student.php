@@ -148,7 +148,7 @@
 
     <!--
         Ben Kanter, Blake Culbertson, Andrew Gallimore, Enrique Lopez
-        Last Modified: 11/3/26
+        Last Modified: 11/30/26
         STUDENT.PHP
     -->
 
@@ -237,7 +237,7 @@
                     ?>
                     <div class="quiz-item">
                         <div class="row">
-                            <button type="submit" name="quizId" id="<?= $assignment['id'] ?>" value="<?= $assignment['id'] ?>">
+                            <button class="button-primary" type="submit" name="quizId" id="<?= $assignment['id'] ?>" value="<?= $assignment['id'] ?>">
                                 <?= htmlspecialchars($assignment['title'], ENT_QUOTES, 'UTF-8') ?>
                             </button>
                         </div>
